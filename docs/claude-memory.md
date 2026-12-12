@@ -1,6 +1,6 @@
 # Claude 同步記憶體調查
 
-檢查日期：2026-12-12，Asia/Taipei。修正版本：Chrome extension 1.1.0。
+檢查日期：2026-12-12，Asia/Taipei。修正版本：Chrome extension 1.1.1。
 
 ## 已確認與尚未確認的部分
 
@@ -17,9 +17,9 @@
 - 同時只允許一筆 DOM 讀取，忽略重複完成通知。卸載通知不會觸發遞迴讀取。
 - Session storage 只保存單筆同步狀態，service worker 休眠後仍能接續；載入超過 45 秒後，下一次 alarm 可以重新嘗試。DOM 讀取、Native Messaging 與 reload 各有 15 秒逾時，完成後清掉計時器。
 - 使用者正在看的用量頁不卸載，切到其他頁後再釋放。離開用量頁或關閉同步分頁即取消 alarm；停止後不接受尚未送往橋接的舊讀取結果。
-- 保持原有 extension ID 與權限，沒有新增所有網站讀取、Cookie、debugger 或 tabs 權限。
+- 1.1.0 保持原有 extension ID 與權限；實機驗證後發現只靠 activeTab 無法跨越 WebContents 被銷毀的 discard，1.1.1 改為啟動時請求可選的 `https://claude.ai/*` 授權。未增加所有網站、Cookie、debugger 或 tabs 權限；只有使用者在 Chrome 同意後才會開始同步。程式仍只針對選定用量頁操作，但此網站授權本身涵蓋 claude.ai，不能縮成只有 DOM 的額度欄位。
 
-API 行為參考：[Chrome tabs API](https://developer.chrome.com/docs/extensions/reference/api/tabs#method-discard)、[activeTab 權限](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab)。`discard` 會卸載內容但保留頁籤；不能卸載 active 頁籤。同一來源的重新載入會延續 activeTab 授權。
+API 行為參考：[Chrome tabs API](https://developer.chrome.com/docs/extensions/reference/api/tabs#method-discard)、[activeTab 權限](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab)。`discard` 會卸載內容但保留頁籤；不能卸載 active 頁籤。同一來源的一般重新載入會延續 activeTab 授權，但 discard 銷毀 WebContents 時該臨時授權會清除。
 
 ## 驗證與限制
 
@@ -34,9 +34,35 @@ TZ=Asia/Taipei node --test tests/test_claude_sync.mjs tests/test_claude_web.mjs
 
 實機驗證方式：
 
-1. 在 Chrome 擴充功能管理頁重新載入 1.1.0，再於 Claude 用量頁啟動；確認多出「同步中」分頁並顯示 ON。
+1. 在 Chrome 擴充功能管理頁重新載入 1.1.1，再於 Claude 用量頁啟動；確認多出「同步中」分頁並顯示 ON。
 2. 保持選取「同步中」分頁，用 Chrome 工作管理員分別找「SmartScreen Claude 用量同步」與 Claude 用量頁，記錄每分鐘喚醒前後的記憶體。不要把其他 Claude 聊天或官方 Claude 擴充功能歸入同步器。
-3. 確認連續至少三輪本機快取的 fetched_at 更新、面板數字與官方頁面相符，且閒置期間用量頁內容被卸載。之後觀察 30–60 分鐘，並於數小時後比較是否繼續單調增加。
+3. 確認連續至少三輪本機快取的 received_at 更新、面板數字與官方頁面相符，且閒置期間用量頁內容被卸載。之後觀察 30–60 分鐘，並於數小時後比較是否繼續單調增加。
 4. 手動選取用量頁，確認不被卸載；切回同步頁後確認釋放。關閉同步頁應停止更新。
 
 本次瀏覽器自動化的安全政策阻擋擴充功能管理頁，因此需要使用者手動重新載入。尚未完成新版實際 Chrome 同步、activeTab 在 discard/reload 後的授權延續與長時間 RAM 量測；未宣稱已證明 2 GB 問題消失。喚醒期間仍有整個 Claude SPA 的短暫記憶體開銷，也無法限制網站、Chrome 共用程序或其他擴充功能的記憶體。
+
+
+## 10:25–10:30 實機回測與 1.1.1 修正
+
+使用者重新載入 1.1.0 後，10:25:44 本機快取成功收到 5 小時 **52%**、每週 **44%**；面板服務於 10:25:47 記錄顯示 web 用量。其後連續觀察未再更新，Chrome 圖示標題顯示「同步失敗 · 請檢查 Claude 用量頁」。因此 1.1.0 的連續同步驗證失敗，不能將低記憶體視為完整成功。
+
+Chrome 工作管理員實測「SmartScreen · Claude 同步中」約 **36.1 MB → 35.0 MB**（包含同一程序中的同步 worker；不要重複加總）。該觀察期間沒有接近 2 GB，但因同步卡住，這也不能代表正常連續同步時的長時間記憶體曲線。另有前一輪檢查保留的獨立 Claude 用量頁，工作管理員顯示約 460 MB；比對完畢已關閉該檢查頁，不動使用者的聊天頁。
+
+重新整理官方用量頁直到「最後更新：剛剛」，仍為 **52% / 44%**，與快取最後一筆一致；數值正確，但時間戳未持續前進。
+
+根據 Chromium 實作，discard 可建立新的 WebContents 並替換舊物件，tabs event router 會發出 onReplaced；ActiveTabPermissionGranter 在 WebContentsDestroyed 清除臨時授權。1.1.0 既沒有追蹤替換後的頁籤 ID，也只有臨時 activeTab 授權，因此無法可靠地反覆 discard/reload。
+
+1.1.1 增加：
+
+- 保存 `tabs.discard()` 回傳的新 ID，並監聽 `tabs.onReplaced`；兩種通知順序都能接續，舊文件的讀取結果會被作廢。
+- 由使用者啟動時請求可選的單一來源 `https://claude.ai/*`，讓授權不依附被銷毀的 WebContents；拒絕則不啟動。
+- 圖示標題附上實際的啟動／喚醒／讀取橋接錯誤原因，最多 160 字元，不保存錯誤歷史。
+- 新增 1000 次頁籤 ID 替換與 worker 重建測試、onReplaced 早晚通知、授權拒絕、替換期間取消舊讀取等回歸測試；JavaScript 19 項通過。
+
+實作依據：
+
+- [Chromium tab lifecycle](https://github.com/chromium/chromium/blob/main/chrome/browser/resource_coordinator/tab_lifecycle_unit.cc)
+- [Chromium tabs event router](https://github.com/chromium/chromium/blob/main/chrome/browser/extensions/api/tabs/tabs_event_router.cc)
+- [Chromium temporary permission granter](https://github.com/chromium/chromium/blob/main/extensions/browser/permissions/active_tab_permission_granter.cc)
+
+仍須使用者重新載入 1.1.1 並同意 Chrome 的 claude.ai 選用授權後，才能接續新版的多輪同步與記憶體實測。以上列出的觀察均為 1.1.0 實測，未假裝成 1.1.1 的驗證結果。

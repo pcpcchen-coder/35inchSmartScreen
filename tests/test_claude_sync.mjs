@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {ALARM, createSync} from "../chrome-claude/sync.mjs";
+import {ALARM, CLAUDE_ORIGIN, createSync} from "../chrome-claude/sync.mjs";
 
 const URL = "https://claude.ai/settings/usage";
 function fixture(timeout = 100) {
@@ -11,6 +11,11 @@ function fixture(timeout = 100) {
     let reader = async () => [{result: {seven_day: {used: 44, reset: null}}}];
     let sender = async () => ({ok: true});
     const api = {
+        permissions: {request: async ({origins}) => {
+            assert.deepEqual(origins, [CLAUDE_ORIGIN]);
+            calls.permissionRequests = (calls.permissionRequests || 0) + 1;
+            return true;
+        }},
         storage: {session: {
             get: async key => ({[key]: structuredClone(data[key])}),
             set: async values => Object.assign(data, structuredClone(values)),
@@ -18,7 +23,7 @@ function fixture(timeout = 100) {
         }},
         action: {
             setBadgeText: async ({text}) => { calls.badge = text; },
-            setTitle: async () => {},
+            setTitle: async ({title}) => { calls.title = title; },
         },
         alarms: {
             clear: async () => { calls.alarms = 0; },
@@ -200,4 +205,90 @@ test("new worker recovers a load whose previous worker never received completion
     assert.equal(f.calls.reloads, 2);
     await worker.updated(1, {status: "complete"});
     assert.equal(f.tabs.get(1).discarded, true);
+});
+
+test("1000 discard replacements retain the new tab ID across worker restarts", async () => {
+    const f = fixture();
+    let nextTab = 10;
+    const discard = f.api.tabs.discard;
+    f.api.tabs.discard = async id => {
+        await discard(id);
+        const replacement = {...f.tabs.get(id), id: nextTab++};
+        f.tabs.delete(id);
+        f.tabs.set(replacement.id, replacement);
+        // Simulate a delayed onReplaced notification: discard's return value
+        // must suffice to save the new ID, and the later event must be harmless.
+        return replacement;
+    };
+    await f.start();
+    for (let i = 0; i < 1000; i++) {
+        f.advance();
+        const worker = f.newWorker();
+        const oldId = f.data.sync.tabId;
+        await f.tick(worker);
+        await worker.updated(oldId, {status: "complete"});
+        assert.notEqual(f.data.sync.tabId, oldId);
+        await worker.replaced(f.data.sync.tabId, oldId);
+        assert.equal(f.tabs.get(f.data.sync.tabId).discarded, true);
+        assert.equal(f.tabs.size, 2);
+    }
+    assert.equal(f.calls.writes, 1001);
+    assert.equal(f.calls.permissionRequests, 1);
+    assert.equal(f.calls.badge, "ON");
+});
+
+test("onReplaced arrives before discard resolves", async () => {
+    const f = fixture();
+    const discard = f.api.tabs.discard;
+    f.api.tabs.discard = async id => {
+        await discard(id);
+        const tab = {...f.tabs.get(id), id: id + 10};
+        f.tabs.delete(id);
+        f.tabs.set(tab.id, tab);
+        await f.sync.replaced(tab.id, id);
+        return tab;
+    };
+    await f.start();
+    assert.equal(f.data.sync.tabId, 11);
+    f.advance();
+    await f.tick(f.sync);
+    await f.sync.updated(11, {status: "complete"});
+    assert.equal(f.data.sync.tabId, 21);
+    assert.equal(f.calls.writes, 2);
+});
+
+test("denied optional Claude origin never starts a page or alarm", async () => {
+    const f = fixture();
+    f.api.permissions.request = async () => false;
+    await f.start();
+    assert.equal(f.data.sync, undefined);
+    assert.equal(f.calls.creates, 0);
+    assert.equal(f.calls.alarms, 0);
+    assert.equal(f.calls.writes, 0);
+    assert.equal(f.calls.badge, "!");
+});
+
+test("replacement during DOM read invalidates the old document snapshot", async () => {
+    const f = fixture();
+    let finish;
+    f.reader(() => new Promise(resolve => { finish = resolve; }));
+    const pending = f.start();
+    await flush();
+    f.tabs.set(11, {...f.tabs.get(1), id: 11});
+    f.tabs.delete(1);
+    await f.sync.replaced(11, 1);
+    finish([{result: {seven_day: {used: 44}}}]);
+    await pending;
+    assert.equal(f.calls.writes, 0);
+    assert.equal(f.data.sync.tabId, 11);
+    assert.equal(f.data.sync.flight, null);
+});
+
+test("wake error includes the concrete reason in the visible title", async () => {
+    const f = fixture();
+    await f.start();
+    f.api.tabs.reload = async () => { throw Error("No tab with id: 123"); };
+    f.advance();
+    await f.tick(f.sync);
+    assert.match(f.calls.title, /喚醒.*No tab with id: 123/);
 });

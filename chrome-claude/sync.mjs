@@ -1,6 +1,7 @@
 import {isUsagePage, readUsagePage, toPayload} from "./usage-page.mjs";
 
 export const ALARM = "claude-usage-sync";
+export const CLAUDE_ORIGIN = "https://claude.ai/*";
 const HOST = "com.pcpcchen.smartscreen_claude";
 const DEADLINE = 45_000;
 
@@ -25,9 +26,14 @@ export function createSync(api, now = Date.now, operationTimeout = 15_000) {
         await api.action.setBadgeText({text});
         await api.action.setTitle({title});
     };
+    const failed = async (stage, error) => {
+        // Visible diagnostic, fixed-size string; no page contents or error history.
+        const reason = String(error?.message || error || "Unknown error").slice(0, 160);
+        await badge("!", `同步失敗 (${stage}) · ${reason} · 下分鐘重試`);
+    };
     const matches = async (run, flight) => {
         const current = await get();
-        return current?.id === run.id &&
+        return current?.id === run.id && current.tabId === run.tabId &&
             (flight === undefined || current.flight?.id === flight.id);
     };
 
@@ -35,11 +41,19 @@ export function createSync(api, now = Date.now, operationTimeout = 15_000) {
         const tab = await api.tabs.get(run.tabId);
         // Never discard a chat, another tab, or the page the user is looking at.
         if (isUsagePage(tab.url) && !tab.active && !tab.discarded) {
-            await api.tabs.discard(run.tabId);
+            const discarded = await api.tabs.discard(run.tabId);
+            // Chromium can replace the WebContents and therefore the tab ID.
+            // Save the returned ID too, in case onReplaced dispatch is delayed.
+            const current = await get();
+            if (discarded?.id !== undefined && current?.id === run.id &&
+                current.tabId === run.tabId && discarded.id !== run.tabId) {
+                await save({...current, tabId: discarded.id});
+            }
         }
     }
     async function release(run) {
-        if (await matches(run)) await discardUsage(run);
+        const current = await get();
+        if (current?.id === run.id) await discardUsage(current);
     }
 
     async function stop(run = undefined) {
@@ -79,10 +93,10 @@ export function createSync(api, now = Date.now, operationTimeout = 15_000) {
             if (!response?.ok) throw new Error("Local import failed");
             await save({...run, flight: null, lastSyncedAt: now()});
             await badge("ON", "Claude 用量已同步 · 背景頁同步後休眠 · 點一下停止");
-        } catch {
+        } catch (error) {
             if (await matches(run, flight)) {
                 await save({...run, flight: null});
-                await badge("!", "同步失敗 · 下分鐘重試 · 檢查登入或本機橋接");
+                await failed("讀取／橋接", error);
             }
         } finally {
             // Also release failures, so a broken login/bridge cannot pin the SPA.
@@ -95,10 +109,19 @@ export function createSync(api, now = Date.now, operationTimeout = 15_000) {
         if (toggling) return;
         toggling = true;
         try {
+            // Request synchronously from the action gesture, before the first
+            // await. A temporary activeTab grant dies with discarded WebContents.
+            // No prompt on other pages or after this optional origin is granted.
+            const granted = isUsagePage(tab.url) ?
+                await api.permissions.request({origins: [CLAUDE_ORIGIN]}) : false;
             const current = await get();
             if (current) return await stop(current);
             if (!isUsagePage(tab.url)) {
                 await badge("?", "請在 https://claude.ai/settings/usage 頁面啟動同步");
+                return;
+            }
+            if (!granted) {
+                await badge("!", "需要允許 claude.ai 的網站存取權，才能在休眠後繼續同步");
                 return;
             }
             const flight = {id: nextId(), startedAt: now(), phase: "loading"};
@@ -118,9 +141,9 @@ export function createSync(api, now = Date.now, operationTimeout = 15_000) {
             await api.alarms.create(ALARM, {periodInMinutes: 1});
             toggling = false;
             await read(run, flight);
-        } catch {
+        } catch (error) {
             await stop();
-            await badge("!", "無法啟動同步 · 請回到 Claude 用量頁重試");
+            await failed("啟動", error);
         } finally {
             toggling = false;
         }
@@ -139,12 +162,12 @@ export function createSync(api, now = Date.now, operationTimeout = 15_000) {
             const flight = {id: nextId(), startedAt: now(), phase: "loading"};
             await save({...run, flight});
             await bounded(api.tabs.reload(run.tabId));
-        } catch {
+        } catch (error) {
             const run = await get();
             if (run) {
                 await save({...run, flight: null});
                 try { await release(run); } catch { /* May be closed. */ }
-                await badge("!", "同步失敗 · 請檢查 Claude 用量頁");
+                await failed("喚醒", error);
             }
         } finally {
             scheduling = false;
@@ -178,5 +201,18 @@ export function createSync(api, now = Date.now, operationTimeout = 15_000) {
         } catch { /* Switching/closing tabs during cleanup is harmless. */ }
     }
 
-    return {toggle, alarm, updated, removed, activated};
+    async function replaced(addedId, removedId) {
+        try {
+            const run = await get();
+            if (!run || run.tabId !== removedId) return;
+            const tab = await api.tabs.get(addedId);
+            if (!isUsagePage(tab.url)) return await stop(run);
+            // Invalidate any old document read. A discarded page has no flight;
+            // a replacement during a read can safely retry on the next alarm.
+            await save({...run, tabId: addedId,
+                flight: run.flight?.phase === "reading" ? null : run.flight});
+        } catch { /* Replacement disappeared before the notification arrived. */ }
+    }
+
+    return {toggle, alarm, updated, removed, activated, replaced};
 }
