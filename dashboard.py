@@ -168,6 +168,8 @@ def quota_card(draw, box, window, now, accent):
 def subscription_label(subscription, now):
     if subscription is None:
         return "DATE NOT SET", MUTED
+    if subscription.synced_at and (subscription.stale or now.timestamp() - subscription.synced_at > 86400):
+        return ("ENDS" if subscription.event == "ends" else "RENEWS") + " · STALE", AMBER
     past = subscription.date < now.date().isoformat()
     if subscription.event == "ends":
         return "ENDS", AMBER

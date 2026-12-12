@@ -32,7 +32,7 @@ def main():
         return 0
 
     DEST.mkdir(parents=True, exist_ok=True)
-    for name in ("claude_native_host.py", "claude_usage.py", "usage.py"):
+    for name in ("claude_native_host.py", "claude_usage.py", "usage.py", "subscriptions.py"):
         shutil.copy2(ROOT / name, DEST / name)
     launcher = DEST / "claude-native-host"
     command = shlex.join([str(Path(sys.executable).resolve()), "-B", str(DEST / "claude_native_host.py")])

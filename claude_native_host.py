@@ -1,10 +1,11 @@
-"""Receive a quota-only snapshot via Chrome's local Native Messaging protocol."""
+"""Receive minimal quota/subscription dates via local Native Messaging."""
 
 import json
 import struct
 import sys
 
 from claude_usage import write_usage
+from subscriptions import write_subscription, subscription_failed
 
 LENGTH = struct.Struct("=I")
 MAX_BYTES = 4096
@@ -17,8 +18,15 @@ def handle(incoming, outgoing):
         if 0 < size <= MAX_BYTES:
             message = incoming.read(size)
             if len(message) == size:
-                success = bool(write_usage(json.loads(message), source="web"))
-    except (OSError, ValueError, struct.error):
+                payload = json.loads(message)
+                if isinstance(payload, dict) and payload.get("type") == "subscription":
+                    success = bool(write_subscription(payload.get("provider"), payload.get("event"), payload.get("date")))
+                elif isinstance(payload, dict) and payload.get("type") == "subscription_error":
+                    subscription_failed(payload.get("provider"))
+                    success = True
+                elif isinstance(payload, dict):
+                    success = bool(write_usage(payload, source="web"))
+    except (OSError, TypeError, ValueError, struct.error):
         pass
     response = json.dumps({"ok": success}).encode()
     outgoing.write(LENGTH.pack(len(response)) + response)

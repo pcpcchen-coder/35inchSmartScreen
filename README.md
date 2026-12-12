@@ -6,7 +6,7 @@
 
 ## 畫面顯示
 
-預設在同一畫面顯示 ChatGPT 和 Claude。兩家的區塊各自顯示剩餘額度、資料時間和已設定的訂閱日期。
+預設在同一畫面顯示 ChatGPT 和 Claude。兩家的區塊各自顯示剩餘額度、資料時間和從官方帳單頁同步的訂閱日期。
 
 - **剩餘額度**依帳號實際回傳的週期顯示，例如 5 小時與每週剩餘百分比，以及距離重設的時間。
 - **名稱後的 O／X**顯示用量更新是否正常。資料缺失、同步延遲或重設後還沒有新資料時會顯示 X。
@@ -69,7 +69,7 @@ tail -n 30 ~/Library/Logs/35inchSmartScreen/dashboard.log
 
 - **啟動面板**會立刻開始並設定登入自動啟動。**停止面板**會結束更新並取消面板的登入自動啟動。
 - **立即同步 ChatGPT**會要求背景服務重新查詢。Claude 可使用 Chrome 同步、桌面快照或 Claude Code 狀態列。
-- **訂閱日期**可分別設定 ChatGPT 或 Claude 的自動續訂與到期日期，或清除日期。日期保存在本機，帳單變更後可在同一處更新。
+- **訂閱日期**顯示 ChatGPT／Claude 的續訂或結束日；自動同步啟用後不必手動輸入。選單列中的自動日期會標示「自動」，並以官方頁同步結果為準。
 - **顯示內容**可選同頁顯示、只顯示 ChatGPT 或只顯示 Claude。尚未接到用量時，對應區塊會顯示等待畫面。
 - **同步間隔與螢幕亮度**可直接調整。勾選 **停止面板時熄屏** 可在正常停止時關閉小螢幕。
 - **結束選單列工具**可暫時收起圖示。要再開啟，可從 Finder 開啟 `~/Applications/SmartScreen.app`。
@@ -87,17 +87,29 @@ Claude 區塊顯示 5 小時與每週額度。匯入或接收到新資料後，�
 開啟 [Claude 用量頁](https://claude.ai/settings/usage)，沿用 Chrome 中的登入。選用的 SmartScreen 擴充功能會每分鐘喚醒指定的頁籤，把頁面上顯示的訂閱用量百分比和重設時間送到本機，隨即卸載背景用量頁以釋放記憶體。Chrome 關閉、頁籤關閉或離開用量頁後，須重新啟用。最近同步資料顯示 **LIVE**，超過 3 分鐘未收到資料顯示 **STALE**。
 
 1. 在專案目錄執行 `.venv/bin/python install_claude_bridge.py install`，註冊只接受本擴充功能的本機橋接程式。
-2. 在 Chrome 的 `chrome://extensions` 啟用開發人員模式，選「載入未封裝項目」，並選取專案裡的 `chrome-claude` 資料夾。
-3. 在登入後的 Claude 用量頁點擴充功能圖示。首次啟動需在 Chrome 提示中允許 **僅限 `claude.ai`** 的網站存取權，以便頁面休眠、頁籤物件被替換後仍可繼續同步。拒絕時不會啟動同步。新版會自動開啟很輕的「SmartScreen · Claude 同步中」分頁，原用量頁留在背景。出現 **ON** 就已同步；從任何分頁再點一次圖示可停止。
+2. 在 Chrome 的 `chrome://extensions` 啟用開發人員模式，選「載入未封裝項目」，並選取專案裡的 `chrome-claude` 資料夾。1.2.0 名稱為「SmartScreen AI 用量與訂閱同步」，沿用舊版相同的 extension ID。
+3. 在登入後的 Claude 用量頁點擴充功能圖示。首次啟動需在 Chrome 提示中允許 **僅限 `claude.ai`** 的網站存取權，以便頁面休眠、頁籤物件被替換後仍可繼續同步。拒絕時不會啟動同步。新版會自動開啟很輕的「SmartScreen · Claude 同步中」分頁，原用量頁留在背景。出現 **ON** 就已同步；從「同步中」分頁再點一次圖示可停止。
 4. 請保留這兩個分頁，可把視窗縮到最小。用其他頁籤聊天。關閉任一同步分頁或離開用量頁會停止同步。若要恢復，回到用量頁重新點圖示。
 
-**更新既有安裝到 1.1.1：** 在 `chrome://extensions` 找到「SmartScreen Claude 用量同步」，點重新載入，再回到 Claude 用量頁點一下圖示。更新本機檔案本身不會替換 Chrome 已執行的 service worker。更新後會多出「同步中」分頁。
+**更新既有安裝到 1.2.0：** 更新程式後執行 `.venv/bin/python install_claude_bridge.py install`、`.venv/bin/python install_menu.py install` 與 `.venv/bin/python service.py install`。在 `chrome://extensions` 找到 SmartScreen 擴充功能並重新載入，再回到 Claude 用量頁點一下圖示。更新本機檔案本身不會替換 Chrome 已執行的 service worker。更新後會多出「同步中」分頁。
 
 Chrome 不允許卸載目前選取的分頁，縮到最小也一樣。因此省記憶體模式需要保留「同步中」分頁。若手動選取 Claude 用量頁，程式會保留畫面；切到其他分頁後才卸載。喚醒時仍會短暫使用 Claude 網站所需的記憶體，這不是零記憶體模式。同步失敗也會嘗試卸載背景頁，單次讀取與橋接各有 15 秒逾時，下一分鐘重試。
 
 記憶體檢查結果與驗證方式見 [Claude 同步記憶體調查](docs/claude-memory.md)。
 
-橋接程式只保存額度和重設時間，不存 Cookie 或 API 金鑰。若顯示 **!**，請確認本機橋接已註冊、瀏覽器已登入。解除安裝時，在 Chrome 移除擴充功能，並執行 `.venv/bin/python install_claude_bridge.py uninstall`。
+橋接程式只保存額度、重設時間及選用的訂閱日期，不存 Cookie 或 API 金鑰。若顯示 **!**，請確認本機橋接已註冊、瀏覽器已登入。解除安裝時，在 Chrome 移除擴充功能，並執行 `.venv/bin/python install_claude_bridge.py uninstall`。
+
+### 自動同步 ChatGPT／Claude 訂閱日期
+
+在新版「同步中」分頁按 **啟用訂閱日期自動同步**，並由使用者同意 Chrome 的 `chatgpt.com` 與 `claude.ai` 選用網站授權。這項授權涵蓋各自網站；程式只針對指定帳單頁讀取續訂／結束日期。請保持這個 Chrome 設定檔已登入兩家帳號。
+
+- 啟用後立即讀取兩家官方帳單頁，之後 **每 6 小時**更新。開關會保留，Chrome 重啟後自動恢復排程。
+- 臨時帳單分頁依序開啟，讀取後立即關閉；若使用者選取過該頁，則保留給使用者。登出導向的臨時頁也會清理，不會每次累積一個分頁。
+- 訂閱日期同步與每分鐘 Claude 用量同步分開。關閉「同步中」分頁可停止 Claude 用量同步，已啟用的訂閱日期排程仍會執行；要停止日期排程，按 **停止訂閱日期自動同步**。
+- 日期成功同步後會覆蓋舊手動值供面板顯示；同步失敗會保留上次日期並標示 **STALE**。超過 24 小時沒有成功更新，也會標示 STALE。兩家獨立處理，一家失敗不會阻擋另一家。
+- **立即更新訂閱日期**可要求提前檢查；之後不必手動改日期。也可從擴充功能的選項開啟這個控制頁。
+
+Chrome 關閉時無法讀取帳單頁，或 Chrome 沒有一般視窗時會等下次排程再試。日期快取放在 `~/Library/Caches/35inchSmartScreen/subscriptions/`，每家只存一筆事件、日期、同步時間與失敗時間，權限為 0600；不保存發票、金額、卡號、帳單地址或帳號登入資料。詳見 [訂閱日期同步設計與驗證](docs/subscription-sync.md)。
 
 ### 使用 Claude 桌面 App
 

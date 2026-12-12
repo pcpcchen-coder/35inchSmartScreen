@@ -8,9 +8,19 @@
     body {max-width: 600px; margin: 15vh auto; padding: 24px}
     h1 {color: #71e6ca; font-size: 30px}
     p {color: #c1cfd9}
+    button {font: inherit; font-size: 16px; padding: 8px 12px; margin: 4px; border-radius: 8px; cursor: pointer}
 </style>
-<h1>Claude 用量同步中</h1>
+<h1 id="usage-status">SmartScreen 同步設定</h1>
 <p>每分鐘更新小螢幕。背景的 Claude 用量頁會在同步後休眠，釋放記憶體。</p>
 <p>請保留這兩個分頁；可以將視窗縮到最小。聊天請使用其他分頁。</p>
 <p>要停止同步，點一下 SmartScreen 擴充功能圖示，或關閉此分頁。</p>
+<hr>
+<h2>訂閱日期自動同步</h2>
+<p>每 6 小時更新 ChatGPT 的續訂日與 Claude 的續訂／結束日。完成後即關閉臨時帳單分頁。</p>
+<button id="enable-billing">啟用訂閱日期自動同步</button>
+<button id="disable-billing" hidden>停止訂閱日期自動同步</button>
+<button id="refresh-billing" hidden>立即更新訂閱日期</button>
+<p id="billing-message" role="status"></p>
+<div id="billing-results"></div>
+<script type="module" src="billing-controls.mjs"></script>
 </html>

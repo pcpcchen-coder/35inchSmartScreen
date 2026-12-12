@@ -3,6 +3,8 @@ import AppKit
 private struct SubscriptionDate: Decodable, Equatable {
     let event: String
     let date: String
+    let synced_at: Double?
+    let stale: Bool?
 }
 
 private struct MenuState: Decodable, Equatable {
@@ -162,8 +164,10 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
             ("Claude", "claude", state.claude_subscription),
         ] {
             let suffix = date.map { $0.event == "ends" ? "到期 \($0.date)" : "續訂 \($0.date)" }
-            let button = item(suffix.map { "\(name) · \($0)…" } ?? "\(name)…",
-                              action: #selector(editSubscription(_:)))
+            let automatic = date?.synced_at != nil
+            let button = item(suffix.map { "\(name) · \($0)\(automatic ? "（自動）" : "…")" } ?? "\(name)…",
+                              action: automatic ? nil : #selector(editSubscription(_:)))
+            button.isEnabled = !automatic
             button.representedObject = provider
             submenu.addItem(button)
         }

@@ -1,10 +1,12 @@
 """Local preferences shared by the dashboard and the menu bar."""
 
 import json
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+
+from subscriptions import DIRECTORY as SUBSCRIPTIONS, read_synced_subscription
 
 PREFERENCES = Path.home() / "Library/Application Support/35inchSmartScreen/preferences.json"
 CHOICES = {
@@ -23,6 +25,8 @@ SUBSCRIPTION_EVENTS = ("renews", "ends")
 class Subscription:
     event: str
     date: str
+    synced_at: float | None = None
+    stale: bool = False
 
 
 @dataclass(frozen=True)
@@ -35,14 +39,13 @@ class Preferences:
     claude_subscription: Subscription | None = None
 
 
-def read_preferences(path=PREFERENCES):
+def read_preferences(path=PREFERENCES, subscription_directory=None):
     try:
         raw = json.loads(path.read_text())
     except (OSError, ValueError):
-        return Preferences()
-
+        raw = {}
     if not isinstance(raw, dict):
-        return Preferences()
+        raw = {}
     values = {}
     for field, options in CHOICES.items():
         value = raw.get(field)
@@ -55,18 +58,24 @@ def read_preferences(path=PREFERENCES):
                 values[field] = subscription(entry.get("event"), entry.get("date"))
             except ValueError:
                 pass
+    directory = subscription_directory or (SUBSCRIPTIONS if path == PREFERENCES else None)
+    if directory:
+        for provider, field in SUBSCRIPTION_FIELDS.items():
+            synced = read_synced_subscription(provider, directory)
+            if synced:
+                values[field] = Subscription(**synced)
     return Preferences(**values)
 
 
 def set_preference(key, value, path=PREFERENCES):
     for choice in CHOICES[key]:
         if str(choice).lower() == value:
-            updated = replace(read_preferences(path), **{key: choice})
+            updated = {key: choice}
             break
     else:
         raise ValueError(f"Unsupported value for {key}: {value}")
 
-    save_preferences(updated, path)
+    update_preferences(updated, path)
 
 
 def subscription(event, day):
@@ -81,16 +90,27 @@ def subscription(event, day):
 
 def set_subscription(provider, event, day=None, path=PREFERENCES):
     value = None if event == "clear" else subscription(event, day)
-    updated = replace(read_preferences(path), **{SUBSCRIPTION_FIELDS[provider]: value})
-    save_preferences(updated, path)
+    update_preferences({SUBSCRIPTION_FIELDS[provider]:
+                        {"event": value.event, "date": value.date} if value else None}, path)
 
 
 def save_preferences(preferences, path):
+    update_preferences(asdict(preferences), path)
+
+
+def update_preferences(updates, path):
+    try:
+        raw = json.loads(path.read_text())
+    except (OSError, ValueError):
+        raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+    raw.update(updates)
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
         temporary = Path(stream.name)
         try:
-            json.dump(asdict(preferences), stream)
+            json.dump(raw, stream)
             stream.close()
             temporary.replace(path)
         finally:
