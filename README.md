@@ -84,11 +84,18 @@ Claude 區塊顯示 5 小時與每週額度。匯入或接收到新資料後，�
 
 ### 用 Chrome 每分鐘自動同步
 
-開啟 [Claude 用量頁](https://claude.ai/settings/usage)，沿用 Chrome 中的登入。選用的 SmartScreen 擴充功能會每分鐘重新整理指定的頁籤，把頁面上顯示的訂閱用量百分比和重設時間送到本機。Chrome 關閉、頁籤關閉或離開用量頁後，須重新啟用。最近同步資料顯示 **LIVE**，超過 3 分鐘未收到資料顯示 **STALE**。
+開啟 [Claude 用量頁](https://claude.ai/settings/usage)，沿用 Chrome 中的登入。選用的 SmartScreen 擴充功能會每分鐘喚醒指定的頁籤，把頁面上顯示的訂閱用量百分比和重設時間送到本機，隨即卸載背景用量頁以釋放記憶體。Chrome 關閉、頁籤關閉或離開用量頁後，須重新啟用。最近同步資料顯示 **LIVE**，超過 3 分鐘未收到資料顯示 **STALE**。
 
 1. 在專案目錄執行 `.venv/bin/python install_claude_bridge.py install`，註冊只接受本擴充功能的本機橋接程式。
 2. 在 Chrome 的 `chrome://extensions` 啟用開發人員模式，選「載入未封裝項目」，並選取專案裡的 `chrome-claude` 資料夾。
-3. 在登入後的 Claude 用量頁點擴充功能圖示。出現 **ON** 就已同步，點同一圖示可停止。建議在獨立 Chrome 視窗保留這個用量頁，再將視窗縮到最小。用其他頁籤開啟 Claude Code 或聊天。若離開用量頁，回到該頁並重新點圖示即可恢復同步。
+3. 在登入後的 Claude 用量頁點擴充功能圖示。新版會自動開啟很輕的「SmartScreen · Claude 同步中」分頁，原用量頁留在背景。出現 **ON** 就已同步；從任何分頁再點一次圖示可停止。
+4. 請保留這兩個分頁，可把視窗縮到最小。用其他頁籤聊天。關閉任一同步分頁或離開用量頁會停止同步。若要恢復，回到用量頁重新點圖示。
+
+**更新既有安裝到 1.1.0：** 在 `chrome://extensions` 找到「SmartScreen Claude 用量同步」，點重新載入，再回到 Claude 用量頁點一下圖示。更新本機檔案本身不會替換 Chrome 已執行的 service worker。更新後會多出「同步中」分頁。
+
+Chrome 不允許卸載目前選取的分頁，縮到最小也一樣。因此省記憶體模式需要保留「同步中」分頁。若手動選取 Claude 用量頁，程式會保留畫面；切到其他分頁後才卸載。喚醒時仍會短暫使用 Claude 網站所需的記憶體，這不是零記憶體模式。同步失敗也會嘗試卸載背景頁，單次讀取與橋接各有 15 秒逾時，下一分鐘重試。
+
+記憶體檢查結果與驗證方式見 [Claude 同步記憶體調查](docs/claude-memory.md)。
 
 橋接程式只保存額度和重設時間，不存 Cookie 或 API 金鑰。若顯示 **!**，請確認本機橋接已註冊、瀏覽器已登入。解除安裝時，在 Chrome 移除擴充功能，並執行 `.venv/bin/python install_claude_bridge.py uninstall`。
 

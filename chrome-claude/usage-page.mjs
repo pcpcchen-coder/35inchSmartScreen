@@ -1,8 +1,10 @@
 export function isUsagePage(url) {
     if (!url) return false;
-    const page = new URL(url);
-    return page.origin === "https://claude.ai" &&
-        (page.pathname === "/settings/usage" || page.hash === "#settings/usage");
+    try {
+        const page = new URL(url);
+        return page.origin === "https://claude.ai" &&
+            (page.pathname === "/settings/usage" || page.hash === "#settings/usage");
+    } catch { return false; }
 }
 
 // Chrome serializes this function into the chosen tab.
@@ -15,6 +17,7 @@ export async function readUsagePage() {
         ["本週", "seven_day"], ["This week", "seven_day"], ["All models", "seven_day"],
     ]);
     for (let attempt = 0; attempt < 24; attempt++) {
+        if (location.pathname !== "/settings/usage" && location.hash !== "#settings/usage") return null;
         const result = {};
         for (const meter of document.querySelectorAll('[role="meter"][aria-valuenow]')) {
             if (meter.getBoundingClientRect().width === 0) continue;
