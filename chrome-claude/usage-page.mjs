@@ -63,7 +63,8 @@ export function resetTimestamp(text, now, windowHours) {
         return current ?? resetTimestamp(forDay(zhTime ? "明天" : "tomorrow"), now, windowHours);
     }
 
-    const zh = text.match(/^(星期|週|禮拜)?([日一二三四五六天]|今天|明天)\s*(上午|下午)?\s*(\d{1,2}):(\d{2})\s*重[設置]$/);
+    const calendar = text.match(/^(?:於\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*(上午|下午)?\s*(\d{1,2}):(\d{2})\s*重[設置]$/);
+    const zh = calendar || text.match(/^(星期|週|禮拜)?([日一二三四五六天]|今天|明天)\s*(上午|下午)?\s*(\d{1,2}):(\d{2})\s*重[設置]$/);
     const en = text.match(/^Resets?\s+(?:on\s+)?(today|tomorrow|Sun\w*|Mon\w*|Tue\w*|Wed\w*|Thu\w*|Fri\w*|Sat\w*)[\s,]*(?:at\s+)?(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
     const relative = text.match(/^Resets? in\s+(?:(\d+)\s*(?:hr?s?|hours?)\s*)?(?:(\d+)\s*(?:m(?:ins?)?|minutes?))?$/i);
     if (relative && (relative[1] || relative[2])) {
@@ -71,19 +72,27 @@ export function resetTimestamp(text, now, windowHours) {
         return hours <= windowHours ? Math.floor(now.getTime() / 1000 + hours * 3600) : null;
     }
     if (!zh && !en) return null;
-    const day = zh ? zh[2] : en[1].toLowerCase();
     const period = zh ? zh[3] : en[4]?.toUpperCase();
     let hours = Number(zh ? zh[4] : en[2]);
     const minutes = Number(zh ? zh[5] : en[3]);
     if (hours > 23 || minutes > 59 || (period && (hours < 1 || hours > 12))) return null;
     if (period) hours = hours % 12 + (period === "下午" || period === "PM" ? 12 : 0);
-    const relativeDay = ["today", "今天"].includes(day) ? 0 : ["tomorrow", "明天"].includes(day) ? 1 : null;
-    const weekday = zh ? zhDays[day] : enDays.indexOf(day.slice(0, 3));
     const target = new Date(now);
     target.setHours(hours, minutes, 0, 0);
-    const days = relativeDay ?? ((weekday - now.getDay() + 7) % 7);
-    target.setDate(target.getDate() + days);
-    if (relativeDay === null && target <= now) target.setDate(target.getDate() + 7);
+    if (calendar) {
+        // Claude omits the year. Only a December window can roll into January.
+        const month = Number(calendar[1]) - 1, date = Number(calendar[2]);
+        const nextYear = now.getMonth() === 11 && month === 0;
+        target.setFullYear(now.getFullYear() + Number(nextYear), month, date);
+        if (target.getMonth() !== month || target.getDate() !== date) return null;
+    } else {
+        const day = zh ? zh[2] : en[1].toLowerCase();
+        const relativeDay = ["today", "今天"].includes(day) ? 0 : ["tomorrow", "明天"].includes(day) ? 1 : null;
+        const weekday = zh ? zhDays[day] : enDays.indexOf(day.slice(0, 3));
+        const days = relativeDay ?? ((weekday - now.getDay() + 7) % 7);
+        target.setDate(target.getDate() + days);
+        if (relativeDay === null && target <= now) target.setDate(target.getDate() + 7);
+    }
     const delay = target - now;
     return delay > 0 && delay <= (windowHours * 60 + 1) * 60_000 ? Math.floor(target.getTime() / 1000) : null;
 }

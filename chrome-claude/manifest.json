@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SmartScreen AI 用量與訂閱同步",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "同步 Claude 用量與 ChatGPT、Claude 的訂閱日期至本機 SmartScreen。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArgymBhCw+a5rdKM+6dUHdykttycbCgaWBJEenA5HwunwiUFo0j7B+huRfemmHNmvdiiPvMsdBLbJD2xE8IGE0AANYQlv29TYP/crfjbaeYDqNWhlaIpGOWL69H7FdClIRSNK5SGy0eFAfhWIyVqHmSkxMySfV7PO4A9MEaxNE8EBcy9AN8ZjXZwJtiNx0CklSBQZfJ51E1RNjT7cha04mwoBprpDSUhLyVFB+BAmlzZKJzYBwrHJj+mfpYIQq6oK4qwcZeXXsKaNGZvNj/kFW2nsQbhGPXevZfep0mGR53i9zw/KySxLLRP8JABEA+GbL21mAtpRO1t5LRNX5nLOAQIDAQAB",
   "permissions": [
